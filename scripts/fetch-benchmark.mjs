@@ -7,21 +7,27 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const pins = JSON.parse(readFileSync(new URL("./benchmark-pins.json", import.meta.url), "utf8"));
-const git = (args, cwd = root) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 
-for (const [folder, { repo, commit }] of Object.entries(pins)) {
-  try {
-    git(["check-ignore", "-q", `${folder}/`]);
-  } catch {
-    throw new Error(`${folder}/ is not git-ignored: refusing to fetch the benchmark where git would track it`);
+// pins: folder -> {repo, commit}; each folder is fetched under root, the repository's checkout.
+export function fetchBenchmark(root, pins) {
+  for (const [folder, { repo, commit }] of Object.entries(pins)) {
+    try {
+      git(["check-ignore", "-q", `${folder}/`], root);
+    } catch {
+      throw new Error(`${folder}/ is not git-ignored: refusing to fetch the benchmark where git would track it`);
+    }
+    const target = join(root, folder);
+    if (!existsSync(target)) git(["clone", "--quiet", "--no-checkout", repo, target], root);
+    git(["fetch", "--quiet", "origin", commit], target);
+    git(["checkout", "--quiet", "--detach", commit], target);
+    const head = git(["rev-parse", "HEAD"], target).trim();
+    if (head !== commit) throw new Error(`${folder} is at ${head}, not the pinned ${commit}`);
+    console.log(`${folder} at ${commit}`);
   }
-  const target = join(root, folder);
-  if (!existsSync(target)) git(["clone", "--quiet", "--no-checkout", repo, target]);
-  git(["fetch", "--quiet", "origin", commit], target);
-  git(["checkout", "--quiet", "--detach", commit], target);
-  const head = git(["rev-parse", "HEAD"], target).trim();
-  if (head !== commit) throw new Error(`${folder} is at ${head}, not the pinned ${commit}`);
-  console.log(`${folder} at ${commit}`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const pins = JSON.parse(readFileSync(new URL("./benchmark-pins.json", import.meta.url), "utf8"));
+  fetchBenchmark(fileURLToPath(new URL("..", import.meta.url)), pins);
 }
