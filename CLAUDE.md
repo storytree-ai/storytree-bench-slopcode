@@ -18,4 +18,4 @@ research_72e6a449449b.
   decision only Mick can make.
 - **Land work by a non-draft pull request** on storytree-ai/storytree-bench-slopcode; CI merges it through the
   merge queue.
-- **Test:** `pnpm test`.
+- **Test:** `pnpm test`. On a clean tree it also keeps the run where storytree's code review reads it (`scripts/record-test-run.mjs`), so commit before running it for a review.
