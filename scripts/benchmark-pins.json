@@ -1,0 +1,10 @@
+{
+  "slop-code-bench": {
+    "repo": "https://github.com/SprocketLab/slop-code-bench.git",
+    "commit": "de70a479acce7b565d2d0c772f48d7c881c15510"
+  },
+  "scb-problems": {
+    "repo": "https://github.com/gabeorlanski/scb-problems.git",
+    "commit": "9cd9ca3a51c3d3e2a99d2488a25baf73a2204451"
+  }
+}
