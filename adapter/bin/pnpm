@@ -1,0 +1,18 @@
+#!/bin/sh
+# The pnpm commands storytree's roles name, answered for a Python workspace: the storytree command,
+# and the test run whose result the review reads. The workspace has no Node packages of its own.
+while :; do
+  case "$1" in
+    -s | --silent | run) shift ;;
+    -C) cd "$2" || exit 1; shift 2 ;;
+    *) break ;;
+  esac
+done
+command=$1
+[ $# -gt 0 ] && shift
+case "$command" in
+  storytree) exec storytree "$@" ;;
+  test) exec node /opt/adapter/pytest-run.mjs "$@" ;;
+  gate) exec node /opt/adapter/pytest-run.mjs ;;
+  *) echo "pnpm $command: NOT RUN, this Python workspace has no such step" >&2; exit 1 ;;
+esac

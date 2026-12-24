@@ -3,3 +3,5 @@ node_modules/
 runs/
 slop-code-bench/
 scb-problems/
+pinned/
+__pycache__/

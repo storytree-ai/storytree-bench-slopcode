@@ -1,0 +1,23 @@
+FROM {{ base_image }}
+
+# storytree needs Node 24; the base image's default is Node 22.
+RUN . "$NVM_DIR/nvm.sh" \
+    && nvm install {{ node_version }} \
+    && nvm alias default {{ node_version }} \
+    && for tool in node npm npx; do ln -sf "$NVM_DIR/versions/node/v{{ node_version }}/bin/$tool" "/usr/local/bin/$tool"; done
+
+USER agent
+WORKDIR /workspace
+
+ENV NPM_CONFIG_PREFIX="$HOME/.npm-global"
+ENV PATH="/opt/adapter/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+ENV XDG_CONFIG_HOME="$HOME/.config"
+ENV XDG_DATA_HOME="$HOME/.local/share"
+
+RUN npm install -g @anthropic-ai/claude-code@{{ version }} \
+    && mkdir -p "$HOME/.claude/projects" "$HOME/.storytree"
+
+# Containers run as the harness's user, not as `agent`.
+RUN chmod -R a+rwX "$HOME"
+
+CMD ["claude"]
