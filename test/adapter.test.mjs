@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -180,13 +180,15 @@ test("a checkpoint's start reaches the library, sets the project up once and lea
   }
 });
 
-const unprivileged = process.getuid?.() === 0 ? "platform: root may listen on any port" : false;
-
-test("a checkpoint does not start when the relay to its library cannot listen", { skip: unprivileged }, () => {
+test("a checkpoint does not start when the relay to its library does not come up", async () => {
   const workspace = scratch();
-  const ran = spawnSync(process.execPath, [adapter("start.mjs"), "1", "file-backup", "1", join(workspace, "library.sock")], { cwd: workspace, encoding: "utf8" });
+  // Alone in its folder: there is no relay for it to start.
+  const alone = join(scratch(), "start.mjs");
+  copyFileSync(adapter("start.mjs"), alone);
+  const port = await freePort();
+  const ran = spawnSync(process.execPath, [alone, "1", "file-backup", String(port), join(workspace, "library.sock")], { cwd: workspace, encoding: "utf8" });
   assert.notEqual(ran.status, 0);
-  assert.match(ran.stderr, /library does not answer on 127\.0\.0\.1:1/);
+  assert.match(ran.stderr, new RegExp(`library does not answer on 127\\.0\\.0\\.1:${port}`));
   assert.equal(existsSync(join(workspace, ".git")), false);
 });
 
