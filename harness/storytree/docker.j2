@@ -17,7 +17,4 @@ ENV XDG_DATA_HOME="$HOME/.local/share"
 RUN npm install -g @anthropic-ai/claude-code@{{ version }} \
     && mkdir -p "$HOME/.claude/projects" "$HOME/.storytree"
 
-# Containers run as the harness's user, not as `agent`.
-RUN chmod -R a+rwX "$HOME"
-
 CMD ["claude"]

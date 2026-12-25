@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { atHome, linkStorytree } from "../scripts/fetch-storytree.mjs";
+import { atHome, linkStorytree, run } from "../scripts/fetch-storytree.mjs";
 import { installAgent } from "../scripts/install-agent.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -56,4 +56,9 @@ test("the factory finds the pinned storytree beside it wherever the two are moun
   linkStorytree(pinned);
   linkStorytree(pinned);
   assert.equal(realpathSync(join(pinned, "factory/storytree")), realpathSync(join(pinned, "storytree")));
+});
+
+test("an install that fails stops the fetch, naming the step", async () => {
+  await run("true", [], tmpdir());
+  await assert.rejects(run("false", ["x"], tmpdir()), /false x in .* exited 1/);
 });

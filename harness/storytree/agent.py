@@ -55,6 +55,10 @@ class CheckpointTimeoutError(Exception):
     """The checkpoint's time is spent. Not an AgentError, which the harness would retry."""
 
 
+class WorkspaceNotReadyError(Exception):
+    """The container could not be readied. Not an AgentError: a retry would start Claude Code in it."""
+
+
 class StorytreeConfig(ClaudeCodeConfig, agent_type="storytree"):
     """Configuration for ``StorytreeAgent`` instances."""
 
@@ -272,7 +276,7 @@ class StorytreeAgent(ClaudeCodeAgent):
                 break
         if result is None or result.exit_code != 0:
             said = f"{result.stdout}\n{result.stderr}"[-2000:] if result else "no result"
-            raise AgentError(f"The checkpoint's workspace could not be readied: {said}")
+            raise WorkspaceNotReadyError(f"The checkpoint's workspace could not be readied: {said}")
 
     # --- A checkpoint --------------------------------------------------------
 

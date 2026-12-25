@@ -72,6 +72,7 @@ class StorytreeAgentTest(unittest.TestCase):
         (claude / "skills/review-slice/SKILL.md").write_text("x\n")
         self.commands = []
         self.answers = []
+        self.start_exit = 0
 
     def agent(self):
         data = yaml.safe_load((REPO / "harness/agent.yaml").read_text())
@@ -106,6 +107,8 @@ class StorytreeAgentTest(unittest.TestCase):
             self.commands.append((command, env, timeout))
             if "claude --output-format" in command:
                 yield from self.answers.pop(0)
+            elif "start.mjs" in command:
+                yield finished(exit_code=self.start_exit, stderr="no library")
             else:
                 yield finished()
 
@@ -204,7 +207,65 @@ class StorytreeAgentTest(unittest.TestCase):
         kept = agent.accounting()
         self.assertFalse(kept["complete"])
         self.assertTrue(kept["attempts"][0]["timed_out"])
-        self.assertGreater(kept["cost_usd"], 0)
+        # One input token and one output token, at the model's $4 and $20 a million.
+        self.assertAlmostEqual(kept["cost_usd"], 24e-6, places=9)
+
+    def test_a_retry_gets_only_the_time_the_first_attempt_left(self):
+        agent = self.set_up()
+        self.answers = [
+            [said(result(1.0, is_error=True, opus=(1, 1, 1, 1))), finished()],
+            [said(result(1.0, opus=(1, 1, 1, 1))), finished()],
+        ]
+        with mock.patch.object(storytree, "time", mock.Mock(monotonic=mock.Mock(side_effect=[0, 5000, 5000, 5100]))):
+            self.assertFalse(agent.run_checkpoint("the task").had_error)
+        timeouts = [timeout for command, _, timeout in self.commands if "claude --output-format" in command]
+        self.assertEqual(timeouts, [7200, 2200])
+
+    def test_a_workspace_that_could_not_be_readied_fails_the_checkpoint_before_claude_runs(self):
+        agent = self.set_up()
+        self.start_exit = 1
+        outcome = agent.run_checkpoint("the task")
+        self.assertTrue(outcome.had_error)
+        self.assertRegex(outcome.error_message, "(?s)could not be readied.*no library")
+        self.assertFalse(any("claude --output-format" in command for command, _, _ in self.commands))
+
+    def pin_library(self, start):
+        """A pinned storytree whose Postgres is `start`, so the real host/library.mjs runs."""
+        for path, text in {
+            "node_modules/tsx/dist/loader.mjs": "",
+            "packages/keys/src/index.ts": "export const saveKey = () => {};",
+            "packages/local-postgres/src/index.ts": f"export const start = async () => {{ {start} }};",
+        }.items():
+            file = self.dir / "pinned/storytree" / path
+            file.parent.mkdir(parents=True)
+            file.write_text(text)
+
+    def test_the_library_starts_with_a_run_and_stops_when_the_run_is_cleaned_up(self):
+        self.pin_library("return { url: 'postgres://u:p@127.0.0.1:5599/d', port: 5599, stop: async () => {} };")
+        agent = self.agent()
+        agent.setup(self.session())
+        library = agent._library
+        self.assertIsNone(library.poll())
+        self.assertEqual(agent._library_port, 5599)
+        self.assertTrue((agent._library_folder / "home/settings.json").exists())
+        agent.cleanup()
+        self.assertEqual(library.returncode, 0)
+
+    def test_a_library_that_will_not_start_stops_the_run_and_says_why(self):
+        self.pin_library("throw new Error('no room');")
+        with self.assertRaisesRegex(AgentError, "(?s)library did not start.*no room"):
+            self.agent().setup(self.session())
+
+    def test_a_library_that_will_not_stop_is_killed(self):
+        self.pin_library(
+            "return { url: 'postgres://u:p@127.0.0.1:5599/d', port: 5599, stop: () => new Promise(() => {}) };"
+        )
+        agent = self.agent()
+        agent.setup(self.session())
+        library = agent._library
+        with mock.patch.object(storytree, "LIBRARY_START_SECONDS", 0.5):
+            agent.cleanup()
+        self.assertEqual(library.wait(5), -9)
 
     def test_the_environment_is_the_harnesss_own_but_for_the_user(self):
         ours = yaml.safe_load((REPO / "harness/environment.yaml").read_text())

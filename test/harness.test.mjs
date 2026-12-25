@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const python = fileURLToPath(new URL("../slop-code-bench/.venv/bin/python", import.meta.url));
-const absent = existsSync(python) || process.env.CI ? false : "the harness is not installed here (pnpm harness)";
+const absent = existsSync(python) || process.env.CI ? false : "other: the harness is not installed here (pnpm harness)";
 
 test("storytree is an agent of the pinned harness", { skip: absent }, () => {
   const ran = spawnSync(python, [fileURLToPath(new URL("harness/agent_test.py", import.meta.url))], { encoding: "utf8" });

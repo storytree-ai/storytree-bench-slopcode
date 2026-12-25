@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchBenchmark } from "./fetch-benchmark.mjs";
 
-const run = (command, args, cwd) =>
+export const run = (command, args, cwd) =>
   new Promise((done, fail) => {
     const child = spawn(command, args, { cwd, stdio: ["ignore", "inherit", "inherit"] });
     child.on("error", fail);

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DENIED, fillClaudeHome, roleHere, ROLES, WORKSPACE_NOTE } from "../host/claude-home.mjs";
+import { fillClaudeHome, roleHere, ROLES, WORKSPACE_NOTE } from "../host/claude-home.mjs";
 
 test("the five roles and the review skill are written, and the harness's settings keep their own fields beside both hooks", () => {
   const dir = mkdtempSync(join(tmpdir(), "claude-home-"));
@@ -26,7 +26,9 @@ test("the five roles and the review skill are written, and the harness's setting
   const settings = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
   assert.deepEqual(settings.env, { A: "1" });
   assert.equal(settings.alwaysThinkingEnabled, true);
-  assert.deepEqual(settings.permissions.deny, DENIED);
+  assert.deepEqual(settings.permissions.deny, [
+    "AskUserQuestion", "CronCreate", "EnterPlanMode", "EnterWorktree", "Monitor", "PowerShell", "PushNotification", "RemoteTrigger", "ScheduleWakeup", "Workflow",
+  ]);
   const commandsFor = (tool) => settings.hooks.PreToolUse.filter(({ matcher }) => new RegExp(`^(?:${matcher})$`).test(tool)).flatMap(({ hooks }) => hooks.map(({ command }) => command));
   const guard = "node /opt/pinned/storytree/packages/app-setup/dist/storytree-hook.mjs claude-code --test-guard by-agent";
   assert.deepEqual(commandsFor("Read"), ["node /opt/fence/hook.mjs"]);

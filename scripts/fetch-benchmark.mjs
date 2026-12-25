@@ -27,9 +27,13 @@ export function fetchBenchmark(root, pins) {
   }
 }
 
+export function chosen(pins, folders) {
+  const unknown = folders.filter((folder) => !(folder in pins));
+  if (unknown.length > 0) throw new Error(`no pin for ${unknown.join(", ")}: the pinned folders are ${Object.keys(pins).join(", ")}`);
+  return folders.length === 0 ? pins : Object.fromEntries(folders.map((folder) => [folder, pins[folder]]));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pins = JSON.parse(readFileSync(new URL("./benchmark-pins.json", import.meta.url), "utf8"));
-  const wanted = process.argv.slice(2);
-  const chosen = wanted.length === 0 ? pins : Object.fromEntries(wanted.map((folder) => [folder, pins[folder]]));
-  fetchBenchmark(fileURLToPath(new URL("..", import.meta.url)), chosen);
+  fetchBenchmark(fileURLToPath(new URL("..", import.meta.url)), chosen(pins, process.argv.slice(2)));
 }

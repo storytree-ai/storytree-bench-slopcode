@@ -2,12 +2,13 @@
 // branch each checkpoint starts on.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { resultsOf } from "../adapter/pytest-run.mjs";
 import { relay } from "../adapter/relay.mjs";
 import { startCheckpoint } from "../adapter/start.mjs";
@@ -29,6 +30,28 @@ test("bytes cross from a TCP port through the socket to the library and back", a
   });
   for (const server of [library, host, container]) server.close();
   assert.equal(said, "answered hello");
+});
+
+const ask = (at) =>
+  new Promise((done) => {
+    let text = "";
+    const socket = createConnection(at);
+    socket.on("data", (data) => (text += data)).on("error", () => {}).on("close", () => done(text));
+    socket.write("hello");
+  });
+
+test("the relay outlives a library that is away and a client that breaks off", async () => {
+  const path = join(scratch(), "library.sock");
+  const container = await relay({ host: "127.0.0.1", port: 0 }, { path });
+  const at = { host: "127.0.0.1", port: container.address().port };
+  assert.equal(await ask(at), "", "the client is let go when the library does not answer");
+  let broke;
+  const broken = new Promise((done) => (broke = done));
+  const library = await listen(createServer((socket) => socket.on("error", () => {}).on("close", broke).on("data", (data) => String(data) === "hello" && socket.end("answered"))), { path });
+  const client = createConnection(at, () => client.write("half", () => client.resetAndDestroy()));
+  await broken;
+  assert.equal(await ask(at), "answered");
+  for (const server of [library, container]) server.close();
 });
 
 test("a pytest report is read as passes, failures, skips and files that would not load", () => {
@@ -76,43 +99,133 @@ test("a checkpoint starts from what the last one left, committed and merged or n
   assert.equal(exclude.split("\n").filter((line) => line === ".venv/").length, 1);
 });
 
-test("pnpm hands storytree's words on, and says a step this workspace lacks did not run", () => {
-  const bin = fileURLToPath(new URL("../adapter/bin", import.meta.url));
+const adapter = (path) => fileURLToPath(new URL(`../adapter/${path}`, import.meta.url));
+function script(path, body) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, body);
+  chmodSync(path, 0o755);
+}
+
+test("a pytest run keeps its results and its reds, and exits as pytest did", () => {
+  const workspace = scratch();
+  git(workspace, "init", "--quiet");
+  const loop = scratch();
+  const kept = join(loop, "kept");
+  writeFileSync(join(loop, "keep.mjs"), `import { appendFileSync } from "node:fs";\nexport const keep = (...row) => appendFileSync(${JSON.stringify(kept)}, JSON.stringify(row) + "\\n");\n`);
+  writeFileSync(join(loop, "test-runs.mjs"), 'import { keep } from "./keep.mjs";\nexport const recordTestRun = (root, tests) => keep("run", root, tests.map((test) => test.name));\nexport const recordEmptyRun = (root) => keep("empty", root);\n');
+  writeFileSync(join(loop, "red-runs.mjs"), 'import { keep } from "./keep.mjs";\nexport const recordReds = (root, { tests, unloaded }) => keep("reds", root, tests.filter((test) => test.result === "fail").map((test) => test.name), unloaded);\n');
+  const pytest = (report, status) => {
+    script(join(workspace, ".venv/bin/python"), `#!/bin/sh\nfor word in "$@"; do case "$word" in --junitxml=*) cat > "\${word#--junitxml=}" <<'X'\n${report}\nX\n;; esac; done\necho "ran: $*"\nexit ${status}\n`);
+    writeFileSync(kept, "");
+    const ran = spawnSync(process.execPath, [adapter("pytest-run.mjs"), "tests/test_a.py"], { cwd: workspace, encoding: "utf8", env: { ...process.env, STORYTREE_BASE_DEV_LOOP: loop } });
+    return { ran, rows: readFileSync(kept, "utf8").trim().split("\n").map((line) => JSON.parse(line)) };
+  };
+  const root = git(workspace, "rev-parse", "--show-toplevel");
+
+  const red = pytest('<testcase classname="t" name="test_a" file="t.py" /><testcase classname="t" name="test_b" file="t.py"><failure message="x">x</failure></testcase>', 1);
+  assert.equal(red.ran.status, 1);
+  assert.match(red.ran.stdout, /ran: -m pytest .*tests\/test_a\.py/);
+  assert.deepEqual(red.rows, [["run", root, ["test_a", "test_b"]], ["reds", root, ["test_b"], []]]);
+
+  const unloaded = pytest('<testcase classname="" name="t"><error message="collection failure">x</error></testcase>', 2);
+  assert.equal(unloaded.ran.status, 2);
+  assert.deepEqual(unloaded.rows, [["reds", root, [], ["t.py"]]]);
+
+  assert.deepEqual(pytest("<testsuites />", 5).rows, [["empty", root], ["reds", root, [], []]]);
+});
+
+const freePort = async () => {
+  const server = await listen(createServer(), { host: "127.0.0.1", port: 0 });
+  const { port } = server.address();
+  await new Promise((done) => server.close(done));
+  return port;
+};
+
+test("a checkpoint's start reaches the library, sets the project up once and leaves its branch", async () => {
+  const path = join(scratch(), "library.sock");
+  const library = await listen(createServer((socket) => socket.on("error", () => {}).on("data", () => socket.end("the library"))), { path });
+  const bin = scratch();
+  const log = join(bin, "log");
+  script(join(bin, "storytree"), `#!/bin/sh\necho "$*" >> ${log}\nif [ "$1" = doctor ]; then mkdir -p .storytree; echo '{}' > .storytree/project.json; fi\n`);
+  const workspace = scratch();
+  const port = await freePort();
+  const start = async (checkpoint) => {
+    writeFileSync(log, "");
+    const child = spawn(process.execPath, [adapter("start.mjs"), String(checkpoint), "file-backup", String(port), path], { cwd: workspace, stdio: "inherit", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    assert.equal(await new Promise((done) => child.on("exit", done)), 0);
+    return readFileSync(log, "utf8").trim().split("\n");
+  };
+  try {
+    const settings = ["settings set module micks-dev-loop plugin micks-dev-loop", "settings set idle-after 1m"];
+    assert.deepEqual(await start(1), ["doctor --set-up file-backup", ...settings]);
+    assert.equal(await ask({ host: "127.0.0.1", port }), "the library");
+    assert.equal(git(workspace, "ls-tree", "-r", "--name-only", "main"), ".storytree/project.json");
+    assert.deepEqual(await start(2), settings);
+    assert.equal(git(workspace, "branch", "--show-current"), "checkpoint-2");
+  } finally {
+    spawnSync("pkill", ["-f", `relay.mjs ${port} ${path}`]);
+    library.close();
+  }
+});
+
+test("pnpm hands storytree's words on, runs the workspace's tests, and says a step it lacks did not run", () => {
   const fake = scratch();
-  writeFileSync(join(fake, "storytree"), '#!/bin/sh\necho "storytree: $*"\n');
-  chmodSync(join(fake, "storytree"), 0o755);
-  const pnpm = (...args) => spawnSync(join(bin, "pnpm"), args, { encoding: "utf8", env: { ...process.env, PATH: `${fake}:${process.env.PATH}` } });
+  script(join(fake, "storytree"), '#!/bin/sh\necho "storytree: $*"\n');
+  script(join(fake, "node"), '#!/bin/sh\necho "$(pwd): $*"\n');
+  const here = realpathSync(scratch());
+  const pnpm = (...args) => spawnSync(adapter("bin/pnpm"), args, { cwd: fake, encoding: "utf8", env: { ...process.env, PATH: `${fake}:${process.env.PATH}` } });
   assert.equal(pnpm("-s", "storytree", "quality", "brief", "x", "--slice", "code").stdout, "storytree: quality brief x --slice code\n");
+  assert.equal(pnpm("-C", here, "test", "tests/test_a.py").stdout, `${here}: /opt/adapter/pytest-run.mjs tests/test_a.py\n`);
+  assert.equal(pnpm("-C", here, "run", "gate").stdout, `${here}: /opt/adapter/pytest-run.mjs\n`);
   const lint = pnpm("lint");
   assert.equal(lint.status, 1);
   assert.match(lint.stderr, /pnpm lint: NOT RUN/);
 });
 
-const pinned = fileURLToPath(new URL("../pinned", import.meta.url));
-const unfetched = existsSync(join(pinned, "storytree/packages/app-setup/dist/storytree.mjs")) ? false : "pinned/ is not fetched here (pnpm fetch-storytree): the factory is private";
+const libraryScript = fileURLToPath(new URL("../host/library.mjs", import.meta.url));
 
-test("a run's library takes a storytree project over its socket, and stops when its stdin closes", { skip: unfetched }, async () => {
-  const { spawn } = await import("node:child_process");
+test("a library folder whose socket path is too long is refused before Postgres starts", () => {
+  const pinned = scratch();
+  script(join(pinned, "storytree/packages/local-postgres/src/index.ts"), 'export const start = () => { console.log("started"); };\n');
+  script(join(pinned, "storytree/packages/keys/src/index.ts"), "export const saveKey = () => {};\n");
+  const ran = spawnSync(process.execPath, [libraryScript, pinned, join(scratch(), "x".repeat(100))], { encoding: "utf8" });
+  assert.notEqual(ran.status, 0);
+  assert.equal(ran.stdout, "");
+  assert.match(ran.stderr, /too long for a Unix socket/);
+});
+
+const pinned = fileURLToPath(new URL("../pinned", import.meta.url));
+const command = join(pinned, "storytree/packages/app-setup/dist/storytree.mjs");
+const unfetched = existsSync(command) ? false : "other: pinned/ is not fetched here (pnpm fetch-storytree): the factory is private";
+
+test("a plan written over the library's socket is read back after the library stops and starts again", { skip: unfetched }, async () => {
   const folder = scratch();
-  const library = spawn(process.execPath, ["--import", join(pinned, "storytree/node_modules/tsx/dist/loader.mjs"), fileURLToPath(new URL("../host/library.mjs", import.meta.url)), pinned, folder], { stdio: ["pipe", "pipe", "inherit"] });
-  const { port } = JSON.parse(await new Promise((done) => library.stdout.once("data", (data) => done(String(data)))));
-  const exited = new Promise((done) => library.once("exit", done));
-  try {
-    const settings = JSON.parse(readFileSync(join(folder, "home/settings.json"), "utf8"));
-    assert.equal(new URL(settings.library.address).port, String(port));
-    assert.equal(new URL(settings.library.address).password, "");
-    assert.ok(existsSync(join(folder, "socket/library.sock")));
-    const workspace = scratch();
-    git(workspace, "init", "--quiet");
-    const set = spawnSync(process.execPath, [join(pinned, "storytree/packages/app-setup/dist/storytree.mjs"), "doctor", "--set-up", "file-backup"], {
-      cwd: workspace, encoding: "utf8", env: { PATH: process.env.PATH, HOME: scratch(), STORYTREE_HOME: join(folder, "home") },
-    });
-    assert.equal(set.status, 0, set.stderr);
-    assert.equal(JSON.parse(readFileSync(join(workspace, ".storytree/project.json"), "utf8")).project, "file-backup");
-  } finally {
-    library.stdin.end();
-  }
-  assert.equal(await exited, 0);
-  assert.ok(existsSync(join(folder, "pgdata/PG_VERSION")), "the plan is kept after the run");
-  assert.ok(!existsSync(join(folder, "pgdata/postmaster.pid")));
+  const workspace = scratch();
+  git(workspace, "init", "--quiet");
+  const settingsFile = join(folder, "home/settings.json");
+  // Runs storytree against the library through its socket alone, as the container does.
+  const withLibrary = async (use) => {
+    const library = spawn(process.execPath, ["--import", join(pinned, "storytree/node_modules/tsx/dist/loader.mjs"), libraryScript, pinned, folder], { stdio: ["pipe", "pipe", "inherit"] });
+    const exited = new Promise((done) => library.once("exit", done));
+    const { port } = JSON.parse(await new Promise((done) => library.stdout.once("data", (data) => done(String(data)))));
+    const container = await relay({ host: "127.0.0.1", port: 0 }, { path: join(folder, "socket/library.sock") });
+    try {
+      const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+      const address = new URL(settings.library.address);
+      assert.equal(address.port, String(port));
+      assert.equal(address.password, "");
+      address.port = String(container.address().port);
+      writeFileSync(settingsFile, JSON.stringify({ ...settings, library: { ...settings.library, address: address.href } }));
+      await use((...args) => promisify(execFile)(process.execPath, [command, ...args], { cwd: workspace, env: { PATH: process.env.PATH, HOME: folder, STORYTREE_HOME: join(folder, "home") } }));
+    } finally {
+      container.close();
+      library.stdin.end();
+    }
+    assert.equal(await exited, 0);
+  };
+  await withLibrary(async (storytree) => {
+    await storytree("doctor", "--set-up", "file-backup");
+    await storytree("arc", "new", "--title", "Kept across checkpoints", "--intent", "x", "--end-state", "y", "--project", "file-backup");
+  });
+  await withLibrary(async (storytree) => assert.match((await storytree("arc", "list")).stdout, /Kept across checkpoints/));
 });
