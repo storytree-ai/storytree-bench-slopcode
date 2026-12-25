@@ -40,7 +40,7 @@ const ask = (at) =>
     socket.write("hello");
   });
 
-test("the relay outlives a library that is away and a client that breaks off", async () => {
+test("the relay outlives a library that is away and a client that breaks off", { timeout: 10_000 }, async () => {
   const path = join(scratch(), "library.sock");
   const container = await relay({ host: "127.0.0.1", port: 0 }, { path });
   const at = { host: "127.0.0.1", port: container.address().port };
