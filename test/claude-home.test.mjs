@@ -16,7 +16,12 @@ test("the five roles and the review skill are written, and the harness's setting
   writeFileSync(join(claude, "skills/review-slice/SKILL.md"), "steps\n");
   const home = join(dir, "home");
   mkdirSync(home);
-  writeFileSync(join(home, "settings.json"), JSON.stringify({ env: { A: "1" }, alwaysThinkingEnabled: true }));
+  writeFileSync(join(home, "settings.json"), JSON.stringify({
+    env: { A: "1" },
+    alwaysThinkingEnabled: true,
+    permissions: { allow: ["Read"], deny: ["Theirs"] },
+    hooks: { PreToolUse: [{ matcher: "LS", hooks: [{ type: "command", command: "theirs" }] }], Stop: [] },
+  }));
 
   fillClaudeHome(join(dir, "pinned"), home);
 
@@ -27,11 +32,14 @@ test("the five roles and the review skill are written, and the harness's setting
   assert.deepEqual(settings.env, { A: "1" });
   assert.equal(settings.alwaysThinkingEnabled, true);
   assert.deepEqual(settings.permissions.deny, [
-    "AskUserQuestion", "CronCreate", "EnterPlanMode", "EnterWorktree", "Monitor", "PowerShell", "PushNotification", "RemoteTrigger", "ScheduleWakeup", "Workflow",
+    "Theirs", "AskUserQuestion", "CronCreate", "EnterPlanMode", "EnterWorktree", "Monitor", "PowerShell", "PushNotification", "RemoteTrigger", "ScheduleWakeup", "Workflow",
   ]);
+  assert.deepEqual(settings.permissions.allow, ["Read"]);
+  assert.deepEqual(settings.hooks.Stop, []);
   const commandsFor = (tool) => settings.hooks.PreToolUse.filter(({ matcher }) => new RegExp(`^(?:${matcher})$`).test(tool)).flatMap(({ hooks }) => hooks.map(({ command }) => command));
   const guard = "node /opt/pinned/storytree/packages/app-setup/dist/storytree-hook.mjs claude-code --test-guard by-agent";
   assert.deepEqual(commandsFor("Read"), ["node /opt/fence/hook.mjs"]);
+  assert.deepEqual(commandsFor("LS"), ["node /opt/fence/hook.mjs", "theirs"]);
   for (const tool of ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"]) assert.deepEqual(commandsFor(tool), ["node /opt/fence/hook.mjs", guard], tool);
 });
 

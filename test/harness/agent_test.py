@@ -70,6 +70,11 @@ class StorytreeAgentTest(unittest.TestCase):
         for role in ROLES:
             (claude / f"agents/{role}.md").write_text(f"---\nname: {role}\n---\nx\n")
         (claude / "skills/review-slice/SKILL.md").write_text("x\n")
+        # The fence reads where this machine keeps the benchmark: a place of the test's own.
+        environment = mock.patch.dict(os.environ, {"SCBENCH_HOME": str(self.dir / "scbench-home")})
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("SCBENCH_PROBLEMS_PATH", None)
         self.commands = []
         self.answers = []
         self.start_exit = 0
@@ -216,8 +221,18 @@ class StorytreeAgentTest(unittest.TestCase):
             [said(result(1.0, is_error=True, opus=(1, 1, 1, 1))), finished()],
             [said(result(1.0, opus=(1, 1, 1, 1))), finished()],
         ]
-        with mock.patch.object(storytree, "time", mock.Mock(monotonic=mock.Mock(side_effect=[0, 5000, 5000, 5100]))):
-            self.assertFalse(agent.run_checkpoint("the task").had_error)
+        # The clock moves only while Claude Code runs: 5000 seconds an attempt.
+        now = 0
+        stream = agent.runtime.stream
+
+        def running(command, env, timeout=None):
+            nonlocal now
+            now += 5000 if "claude --output-format" in command else 0
+            yield from stream(command, env, timeout)
+
+        agent.clock = lambda: now
+        agent.runtime.stream = running
+        self.assertFalse(agent.run_checkpoint("the task").had_error)
         timeouts = [timeout for command, _, timeout in self.commands if "claude --output-format" in command]
         self.assertEqual(timeouts, [7200, 2200])
 
@@ -247,9 +262,26 @@ class StorytreeAgentTest(unittest.TestCase):
         library = agent._library
         self.assertIsNone(library.poll())
         self.assertEqual(agent._library_port, 5599)
-        self.assertTrue((agent._library_folder / "home/settings.json").exists())
+        settings = json.loads((agent._library_folder / "home/settings.json").read_text())
+        self.assertEqual(settings, {"library": {"location": "postgres", "address": "postgres://u@127.0.0.1:5599/d"}})
         agent.cleanup()
         self.assertEqual(library.returncode, 0)
+
+    def test_a_run_refused_after_its_library_started_stops_the_library(self):
+        self.pin_library("return { url: 'postgres://u:p@127.0.0.1:5599/d', port: 5599, stop: async () => {} };")
+        agent = self.agent()
+        started = []
+        start = agent._start_library
+
+        def kept():
+            start()
+            started.append(agent._library)
+
+        agent._start_library = kept
+        with mock.patch.dict(os.environ, {"SCBENCH_PROBLEMS_PATH": str(self.dir)}):
+            with self.assertRaisesRegex(AgentError, "answer-key fence"):
+                agent.setup(self.session())
+        self.assertEqual(started[0].returncode, 0)
 
     def test_a_library_that_will_not_start_stops_the_run_and_says_why(self):
         self.pin_library("throw new Error('no room');")

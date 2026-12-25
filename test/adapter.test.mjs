@@ -115,13 +115,20 @@ test("a pytest run keeps its results and its reds, and exits as pytest did", () 
   writeFileSync(join(loop, "keep.mjs"), `import { appendFileSync } from "node:fs";\nexport const keep = (...row) => appendFileSync(${JSON.stringify(kept)}, JSON.stringify(row) + "\\n");\n`);
   writeFileSync(join(loop, "test-runs.mjs"), 'import { keep } from "./keep.mjs";\nexport const recordTestRun = (root, tests) => keep("run", root, tests.map((test) => test.name));\nexport const recordEmptyRun = (root) => keep("empty", root);\n');
   writeFileSync(join(loop, "red-runs.mjs"), 'import { keep } from "./keep.mjs";\nexport const recordReds = (root, { tests, unloaded }) => keep("reds", root, tests.filter((test) => test.result === "fail").map((test) => test.name), unloaded);\n');
-  const pytest = (report, status) => {
-    script(join(workspace, ".venv/bin/python"), `#!/bin/sh\nfor word in "$@"; do case "$word" in --junitxml=*) cat > "\${word#--junitxml=}" <<'X'\n${report}\nX\n;; esac; done\necho "ran: $*"\nexit ${status}\n`);
+  const bin = scratch();
+  const pytest = (report, status, python = join(workspace, ".venv/bin/python")) => {
+    const written = report === undefined ? "" : `for word in "$@"; do case "$word" in --junitxml=*) cat > "\${word#--junitxml=}" <<'X'\n${report}\nX\n;; esac; done\n`;
+    script(python, `#!/bin/sh\n${written}echo "ran: $*"\nexit ${status}\n`);
     writeFileSync(kept, "");
-    const ran = spawnSync(process.execPath, [adapter("pytest-run.mjs"), "tests/test_a.py"], { cwd: workspace, encoding: "utf8", env: { ...process.env, STORYTREE_BASE_DEV_LOOP: loop } });
-    return { ran, rows: readFileSync(kept, "utf8").trim().split("\n").map((line) => JSON.parse(line)) };
+    const ran = spawnSync(process.execPath, [adapter("pytest-run.mjs"), "tests/test_a.py"], { cwd: workspace, encoding: "utf8", env: { ...process.env, STORYTREE_BASE_DEV_LOOP: loop, PATH: `${bin}:${process.env.PATH}` } });
+    return { ran, rows: readFileSync(kept, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) };
   };
   const root = git(workspace, "rev-parse", "--show-toplevel");
+
+  // Before there is a virtual environment, the machine's python3.
+  const bare = pytest('<testcase classname="t" name="test_a" file="t.py" />', 0, join(bin, "python3"));
+  assert.equal(bare.ran.status, 0);
+  assert.deepEqual(bare.rows, [["run", root, ["test_a"]], ["reds", root, [], []]]);
 
   const red = pytest('<testcase classname="t" name="test_a" file="t.py" /><testcase classname="t" name="test_b" file="t.py"><failure message="x">x</failure></testcase>', 1);
   assert.equal(red.ran.status, 1);
@@ -133,6 +140,10 @@ test("a pytest run keeps its results and its reds, and exits as pytest did", () 
   assert.deepEqual(unloaded.rows, [["reds", root, [], ["t.py"]]]);
 
   assert.deepEqual(pytest("<testsuites />", 5).rows, [["empty", root], ["reds", root, [], []]]);
+
+  const crashed = pytest(undefined, 3);
+  assert.equal(crashed.ran.status, 3);
+  assert.deepEqual(crashed.rows, []);
 });
 
 const freePort = async () => {
@@ -167,6 +178,16 @@ test("a checkpoint's start reaches the library, sets the project up once and lea
     spawnSync("pkill", ["-f", `relay.mjs ${port} ${path}`]);
     library.close();
   }
+});
+
+const unprivileged = process.getuid?.() === 0 ? "platform: root may listen on any port" : false;
+
+test("a checkpoint does not start when the relay to its library cannot listen", { skip: unprivileged }, () => {
+  const workspace = scratch();
+  const ran = spawnSync(process.execPath, [adapter("start.mjs"), "1", "file-backup", "1", join(workspace, "library.sock")], { cwd: workspace, encoding: "utf8" });
+  assert.notEqual(ran.status, 0);
+  assert.match(ran.stderr, /library does not answer on 127\.0\.0\.1:1/);
+  assert.equal(existsSync(join(workspace, ".git")), false);
 });
 
 test("pnpm hands storytree's words on, runs the workspace's tests, and says a step it lacks did not run", () => {

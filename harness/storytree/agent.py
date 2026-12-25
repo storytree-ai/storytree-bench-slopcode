@@ -181,6 +181,7 @@ class StorytreeAgent(ClaudeCodeAgent):
     """Claude Code working as storytree, one library for all of a problem's checkpoints."""
 
     ACCOUNTING_FILENAME = "accounting.json"
+    clock = staticmethod(time.monotonic)
 
     config: StorytreeConfig
 
@@ -299,14 +300,14 @@ class StorytreeAgent(ClaudeCodeAgent):
         self.timeout = None if self.config.timeout is None else max(1, int(self.config.timeout - spent))
         before = len(self._stream_lines)
         started = datetime.now()
-        clock = time.monotonic()
+        began = self.clock()
         result = None
         try:
             result = super()._run(command, env)
         finally:
             timed_out = bool(result is not None and result.timed_out)
             self._attempts.append(
-                attempt_record(self._stream_lines[before:], started, time.monotonic() - clock, timed_out=timed_out)
+                attempt_record(self._stream_lines[before:], started, self.clock() - began, timed_out=timed_out)
             )
             self._total_usage()
         if timed_out:
