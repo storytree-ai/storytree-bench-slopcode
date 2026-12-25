@@ -30,6 +30,7 @@ uv run --no-dev slop-code run --agent ../harness/agent.yaml --environment ../har
   thinking=high save_dir=../runs
 ```
 
+The first run builds the harness's base image (about 20 minutes on the Mint box) and the agent's on top of it.
 This spends money. Nothing in this repository's tests does.
 
 ## The parts
