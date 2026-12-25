@@ -25,7 +25,7 @@ From `slop-code-bench/`, with `CLAUDE_CODE_OAUTH_TOKEN` set:
 
 ```sh
 export DOCKER_HOST=unix:///run/user/1000/docker.sock SCBENCH_PROBLEMS_PATH=$PWD/../scb-problems
-uv run --no-dev slop-code run --agent ../harness/agent.yaml --environment ../harness/environment.yaml \
+.venv/bin/slop-code run --agent ../harness/agent.yaml --environment ../harness/environment.yaml \
   --prompt ../harness/brief.jinja --model claude_code_oauth/opus-5.5 --problem file_backup \
   thinking=high save_dir=../runs
 ```
