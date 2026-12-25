@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fetches SlopCodeBench's harness and its problems into this repository's git-ignored folders, each
 // checked out at its pinned commit (benchmark-pins.json). Refuses a folder git would track, so the
-// benchmark's tests and solutions can never be committed.
+// benchmark's tests and solutions can never be committed. Name a folder to fetch it alone.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +27,13 @@ export function fetchBenchmark(root, pins) {
   }
 }
 
+export function chosen(pins, folders) {
+  const unknown = folders.filter((folder) => !(folder in pins));
+  if (unknown.length > 0) throw new Error(`no pin for ${unknown.join(", ")}: the pinned folders are ${Object.keys(pins).join(", ")}`);
+  return folders.length === 0 ? pins : Object.fromEntries(folders.map((folder) => [folder, pins[folder]]));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pins = JSON.parse(readFileSync(new URL("./benchmark-pins.json", import.meta.url), "utf8"));
-  fetchBenchmark(fileURLToPath(new URL("..", import.meta.url)), pins);
+  fetchBenchmark(fileURLToPath(new URL("..", import.meta.url)), chosen(pins, process.argv.slice(2)));
 }

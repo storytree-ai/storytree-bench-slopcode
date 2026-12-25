@@ -1,0 +1,12 @@
+# storytree as SlopCodeBench's agent: headless Claude Code with storytree's roles, hooks and library.
+type: storytree
+binary: claude
+permission_mode: bypassPermissions
+version: 2.1.355
+node_version: 24.20.0
+# The paper's 2 hours a checkpoint, its retries included, with no turn or cost cap.
+timeout: 7200
+cost_limits:
+  step_limit: 0
+  cost_limit: 0
+  net_cost_limit: 0

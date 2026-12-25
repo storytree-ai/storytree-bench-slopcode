@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fetchBenchmark } from "../scripts/fetch-benchmark.mjs";
+import { chosen, fetchBenchmark } from "../scripts/fetch-benchmark.mjs";
 
 const git = (cwd, ...args) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
@@ -43,4 +43,11 @@ test("refuses a folder git would track, and fetches nothing into it", () => {
   const { upstream, first, root } = fixture();
   assert.throws(() => fetchBenchmark(root, { tracked: { repo: upstream, commit: first } }), /not git-ignored/);
   assert.equal(existsSync(join(root, "tracked")), false);
+});
+
+test("a folder named is fetched alone, none named fetches all, and one with no pin is refused", () => {
+  const pins = { harness: { commit: "a" }, problems: { commit: "b" } };
+  assert.deepEqual(chosen(pins, ["harness"]), { harness: { commit: "a" } });
+  assert.deepEqual(chosen(pins, []), pins);
+  assert.throws(() => chosen(pins, ["harnes"]), /no pin for harnes: the pinned folders are harness, problems/);
 });

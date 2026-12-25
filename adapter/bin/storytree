@@ -1,0 +1,3 @@
+#!/bin/sh
+# storytree's command, from the pinned checkout.
+exec node /opt/pinned/storytree/packages/app-setup/dist/storytree.mjs "$@"

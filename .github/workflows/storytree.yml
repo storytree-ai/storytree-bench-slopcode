@@ -23,6 +23,8 @@ jobs:
           node-version: 24
       - run: "corepack enable"
       - run: "pnpm install --frozen-lockfile"
+      - run: "pipx install uv==0.14.0"
+      - run: "pnpm harness"
       - run: "pnpm test"
   verify:
     needs: [test]

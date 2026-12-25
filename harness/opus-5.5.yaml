@@ -1,0 +1,14 @@
+internal_name: claude-opus-5-5
+provider: anthropic
+pricing:
+  input: 4
+  output: 20
+  cache_read: 0.2
+  cache_write: 5
+thinking_style: effort
+aliases:
+  - claude-opus-5.5
+
+agent_specific:
+  claude_code:
+    endpoint: anthropic
