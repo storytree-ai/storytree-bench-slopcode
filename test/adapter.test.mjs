@@ -40,18 +40,19 @@ const ask = (at) =>
     socket.write("hello");
   });
 
-test("the relay outlives a library that is away and a client that breaks off", { timeout: 10_000 }, async () => {
+test("the relay outlives a library that is away and a client that breaks off", { timeout: 10_000 }, async (t) => {
   const path = join(scratch(), "library.sock");
   const container = await relay({ host: "127.0.0.1", port: 0 }, { path });
+  t.after(() => container.close());
   const at = { host: "127.0.0.1", port: container.address().port };
   assert.equal(await ask(at), "", "the client is let go when the library does not answer");
   let broke;
   const broken = new Promise((done) => (broke = done));
   const library = await listen(createServer((socket) => socket.on("error", () => {}).on("close", broke).on("data", (data) => String(data) === "hello" && socket.end("answered"))), { path });
+  t.after(() => library.close());
   const client = createConnection(at, () => client.write("half", () => client.resetAndDestroy()));
   await broken;
   assert.equal(await ask(at), "answered");
-  for (const server of [library, container]) server.close();
 });
 
 test("a pytest report is read as passes, failures, skips and files that would not load", () => {
