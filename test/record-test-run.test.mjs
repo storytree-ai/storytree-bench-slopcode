@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const reporter = fileURLToPath(new URL("./record-test-run.mjs", import.meta.url));
+const reporter = fileURLToPath(new URL("../scripts/record-test-run.mjs", import.meta.url));
 const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 

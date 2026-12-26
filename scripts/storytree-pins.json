@@ -1,0 +1,10 @@
+{
+  "pinned/storytree": {
+    "repo": "https://github.com/storytree-ai/storytree.git",
+    "commit": "b74ec110c2b98df2a4ca34d7a698c1b44b8a3183"
+  },
+  "pinned/factory": {
+    "repo": "~/.storytree/your-factory",
+    "commit": "9dc9610294c5174e80cfca2bee03933b316121b4"
+  }
+}

@@ -1,0 +1,17 @@
+Build {% if is_continuation %}the next checkpoint of the program in `/workspace`{% else %}the program below in `/workspace`{% endif %}, the storytree way: plan it, build it test-first, have it reviewed, pass the gate. The specification is at the end. You lead; five agents do the scoped work (`story-author`, `test-writer`, `builder`, `code-reviewer`, `test-reviewer`), each started with the Agent tool.
+
+Nobody is here to answer. When you would ask the owner something, record it with `storytree question new` (your recommendation in it) and go on with your recommendation. Work only from the specification and the workspace: the benchmark's repository, tests and solutions are off limits, and a hook refuses them.
+
+`storytree` is the command for the plan; `storytree <family>` lists its verbs. The plan is this project's library, kept from checkpoint to checkpoint. You are on a branch for this checkpoint, cut from `main`, which holds the work so far.
+
+1. **Plan.** Have the `story-author` {% if is_continuation %}read the plan (`storytree tree`) and amend it for this checkpoint{% else %}plan the program{% endif %}: stories, capabilities and contracts, placed by the rules as they stand in `/opt/pinned/notes/placement-rules.md` and `placement-rules-both-levels.md`. Give it the specification whole. {% if is_continuation %}Queue this checkpoint as a new increment on the program's arc{% else %}Make one arc for the program and queue this checkpoint as its first increment{% endif %}, naming the capabilities it changes, and claim the increment and those capabilities.
+2. **Build test-first.** The `test-writer` writes the failing tests for the contracts, sees them red and commits them; then the `builder` writes the least code that turns them green and commits it. Neither does the other's part, and nor do you: a hook refuses an edit to test code from anyone but the `test-writer`.
+3. **Review.** With everything committed, run `pnpm test` so the run is kept at that commit. Then start the `code-reviewer` and the `test-reviewer` side by side, each told only the increment, the folder and its slice. Send each hit to the agent that answers it, record the answer (`storytree quality answer`), and review again while a hit stands, at most three rounds a slice.
+4. **Gate.** `pnpm test` passes over the committed tree, and the program does what the specification says when you run it as a user would.
+5. **Land.** Merge the branch into `main` and stay on `main`. Mark the capabilities built, close the increment as landed, and release your claims.
+
+Python: use a virtual environment at `/workspace/.venv`{% if is_continuation %} (it is there already){% endif %}, with pytest installed in it, and keep a `requirements.txt` in `/workspace` that lists what the program needs to run.
+
+# Specification
+
+{{ spec.strip() }}
