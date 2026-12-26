@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@10.34.7",
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\"",
+    "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/record-test-run.mjs --test-reporter-destination=stdout \"test/*.test.mjs\"",
     "fetch-benchmark": "node scripts/fetch-benchmark.mjs",
     "fetch-storytree": "node scripts/fetch-storytree.mjs",
     "harness": "node scripts/fetch-benchmark.mjs slop-code-bench && uv sync --project slop-code-bench --python 3.12 --no-dev --quiet && node scripts/install-agent.mjs"
